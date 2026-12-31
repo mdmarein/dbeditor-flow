@@ -537,7 +537,8 @@ input[type=radio]:checked{
 .editor-tool-btn .etb-label{font-size:11px;overflow:hidden;text-overflow:ellipsis}
 
 /* Panel de herramienta activa (sidebar expandida) */
-.editor-tool-panel{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
+.editor-sb-tools>*{flex-shrink:0}
+.editor-tool-panel{padding:12px;display:flex;flex-direction:column;gap:10px}
 .editor-panel-title{font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--t2);margin-bottom:4px}
 .editor-panel-row{display:flex;flex-direction:column;gap:4px}
 .editor-panel-label{font-size:11px;color:var(--t2)}

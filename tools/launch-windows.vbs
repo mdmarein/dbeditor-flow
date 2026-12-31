@@ -73,6 +73,8 @@ Loop
 If Not isRunning Then
   Dim cmd
   cmd = "cmd /c cd /d """ & projectDir & """ && """ & nodeExe & """ server.js >> server.log 2>&1"
+  ' El server no abre el navegador: lo abre este script al final
+  WshShell.Environment("PROCESS")("LAUNCHED_BY_APP") = "1"
   WshShell.Run cmd, 0, False   ' 0 = ventana oculta, False = no esperar
 
   ' Esperar hasta 8 segundos a que el puerto esté activo

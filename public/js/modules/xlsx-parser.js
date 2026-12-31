@@ -102,13 +102,21 @@ function _parseSheet(xml, shared) {
 
   // Primera pasada: recolectar datos y dimensiones
   const cells = [];
+  let prevRow = -1, prevCol = -1;
   for (const c of doc.querySelectorAll('c')) {
-    const ref = c.getAttribute('r');
-    if (!ref) continue;
-    const m = ref.match(/^([A-Z]+)(\d+)$/);
-    if (!m) continue;
-    const col = _colIdx(m[1]);
-    const row = parseInt(m[2], 10) - 1; // 0-based
+    // El atributo r es opcional: sin él la celda sigue a la anterior dentro de su <row>
+    const m = (c.getAttribute('r') || '').match(/^([A-Z]+)(\d+)$/);
+    let row, col;
+    if (m) {
+      col = _colIdx(m[1]);
+      row = parseInt(m[2], 10) - 1; // 0-based
+    } else {
+      const rowEl = c.parentElement;
+      const n = parseInt(rowEl.getAttribute('r'), 10);
+      row = n ? n - 1 : [...rowEl.parentElement.children].indexOf(rowEl);
+      col = row === prevRow ? prevCol + 1 : 0;
+    }
+    prevRow = row; prevCol = col;
     if (row > maxRow) maxRow = row;
     if (col > maxCol) maxCol = col;
 
@@ -141,6 +149,28 @@ function _parseSheet(xml, shared) {
   return grid;
 }
 
+// ── XLSX: ruta de la primera hoja según el orden del libro ─────
+async function _firstSheet(buf, entries) {
+  const read = async path => new DOMParser().parseFromString(
+    _td.decode(await _extract(buf, entries.get(path))), 'application/xml');
+  let name = 'Hoja1', path = null;
+  if (entries.has('xl/workbook.xml')) {
+    const sheet = (await read('xl/workbook.xml')).querySelector('sheet');
+    name = sheet?.getAttribute('name') || name;
+    const id = sheet?.getAttribute('r:id');
+    if (id && entries.has('xl/_rels/workbook.xml.rels')) {
+      const rel = [...(await read('xl/_rels/workbook.xml.rels')).querySelectorAll('Relationship')]
+        .find(r => r.getAttribute('Id') === id);
+      const target = rel?.getAttribute('Target');
+      if (target) path = target.startsWith('/') ? target.slice(1) : `xl/${target}`;
+    }
+  }
+  if (!entries.has(path)) {
+    path = [...entries.keys()].find(k => /xl\/worksheets\/sheet\d+\.xml$/i.test(k));
+  }
+  return { name, path };
+}
+
 // ── API pública ─────────────────────────────────────────────────
 /**
  * parseXLSX(arrayBuffer) → Promise<{ headers, rows, sep, sheetName }>
@@ -162,29 +192,17 @@ export async function parseXLSX(arrayBuffer) {
     shared = _parseSharedStrings(_td.decode(bytes));
   }
 
-  // Primera hoja (sheet1.xml o la primera que encuentre)
-  const sheetKey = [...entries.keys()].find(k => /xl\/worksheets\/sheet1\.xml$/i.test(k))
-    || [...entries.keys()].find(k => /xl\/worksheets\/sheet\d+\.xml$/i.test(k));
+  const { name: sheetName, path: sheetKey } = await _firstSheet(arrayBuffer, entries);
   if (!sheetKey) throw new Error('No se encontró ninguna hoja de datos en el archivo XLSX');
 
   const sheetBytes = await _extract(arrayBuffer, entries.get(sheetKey));
-  const grid = _parseSheet(_td.decode(sheetBytes), shared);
+  // Igual que en CSV, las filas vacías no cuentan: el header es la primera con datos
+  const grid = _parseSheet(_td.decode(sheetBytes), shared)
+    .filter(row => row.some(v => String(v).trim()));
 
   if (grid.length === 0) throw new Error('La hoja XLSX está vacía o no tiene datos');
 
-  // Nombre de la hoja (no crítico si falla)
-  let sheetName = 'Hoja1';
-  const wbKey = [...entries.keys()].find(k => /xl\/workbook\.xml$/i.test(k));
-  if (wbKey) {
-    try {
-      const wbBytes = await _extract(arrayBuffer, entries.get(wbKey));
-      const wbDoc = new DOMParser().parseFromString(_td.decode(wbBytes), 'application/xml');
-      const s = wbDoc.querySelector('sheet');
-      if (s) sheetName = s.getAttribute('name') || sheetName;
-    } catch { /* no crítico */ }
-  }
-
-  const headers = grid[0].map(h => String(h ?? '').trim());
+  const headers = grid[0].map((h, i) => String(h ?? '').trim() || `Col ${i + 1}`);
   const rows    = grid.slice(1).map(row => row.map(v => String(v ?? '')));
 
   return { headers, rows, sep: ',', sheetName };

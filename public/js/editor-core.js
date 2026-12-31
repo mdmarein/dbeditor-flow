@@ -33,10 +33,10 @@ let _reorderOrder   = [];
 let _prepHistory    = [];
 let _redoHistory    = [];
 let _pendingDelete  = new Set();
-let _deletedCols    = new Set();
-let _displayCols    = null;   // [{ type:'real'|'ghost', name, values? }] — orden visual con fantasmas
-let _addedCols      = new Set();
-let _editedCells        = new Set();  // "ri:ci" de celdas editadas directamente
+// Orden visual: { type:'real', added, edited:Set<ri> } por cada columna de _csv (mismo orden),
+// intercaladas con { type:'ghost', name, values } de las eliminadas. Las entradas no se mutan.
+let _layout         = [];
+let _savedCsv       = null;   // último csv cargado o exportado, para avisar antes de perderlo
 
 // Overlay de correcciones del wizard — no aplica en standalone, queda siempre vacío
 const _overlayData = null;
@@ -148,12 +148,19 @@ function _loadFile(file) {
   reader.readAsArrayBuffer(file);
 }
 
+const _realCol = (added = false) => ({ type: 'real', added, edited: new Set() });
+const _isDirty = () => !!_csv && _csv !== _savedCsv;
+
+// Reparte las columnas reales nuevas en los huecos reales del layout, dejando las eliminadas en su lugar
+function _withReals(reals) {
+  let i = 0;
+  return _layout.map(c => c.type === 'ghost' ? c : reals[i++]);
+}
+
 function _initCsv(csv, filename) {
   _csv          = csv;
-  _displayCols  = null;
-  _deletedCols  = new Set();
-  _addedCols    = new Set();
-  _editedCells  = new Set();
+  _savedCsv     = csv;
+  _layout       = csv.headers.map(() => _realCol());
   _prepHistory  = [];
   _redoHistory  = [];
   _selCols      = new Set();
@@ -192,12 +199,23 @@ function _wireStatic() {
   // Cerrar ventana
   // Cerrar archivo actual → volver a la pantalla de importación
   document.getElementById('btn-editor-closewin')?.addEventListener('click', () => {
+    if (_isDirty() && !confirm(t('editor.confirm_discard'))) return;
     _csv = null;
     document.getElementById('csv-editor-modal')?.classList.add('hidden');
     document.getElementById('editor-dropscreen')?.classList.remove('hidden');
     document.getElementById('fi').value = '';
     document.title = 'DBEditor Flow';
   });
+
+  window.addEventListener('beforeunload', e => {
+    if (!_isDirty()) return;
+    e.preventDefault();
+    e.returnValue = '';
+  });
+  // Soltar un archivo fuera de la zona de carga haría que el navegador lo abra y se pierda la edición
+  ['dragover', 'drop'].forEach(type => window.addEventListener(type, e => {
+    if (e.dataTransfer?.types.includes('Files')) e.preventDefault();
+  }));
 
   // Sidebar toggle
   document.getElementById('btn-sidebar-toggle')?.addEventListener('click', () => {
@@ -261,26 +279,18 @@ function _renderTable() {
   const end   = _pageSize > 0 ? Math.min(start + _pageSize, total) : total;
   const vis   = rows.slice(start, end);
 
-  // displayCols: orden visual con columnas reales + fantasmas en su posición original
-  const _realCount = _displayCols ? _displayCols.filter(d => d.type === 'real').length : 0;
-  const displayCols = (_displayCols && _realCount === headers.length)
-    ? _displayCols
-    : headers.map(name => ({ type: 'real', name }));
-
   let html = '<thead><tr><th class="eth-num">#</th>';
   let _thRealIdx = 0;
-  for (const dcol of displayCols) {
+  for (const dcol of _layout) {
     if (dcol.type === 'ghost') {
       html += `<th><div class="eth-wrap eth-deleted"><div class="eth-cb">
         <span class="eth-name" style="color:var(--red);text-decoration:line-through" title="${esc(dcol.name)}">${esc(dcol.name)}</span>
       </div></div></th>`;
     } else {
-      const ci   = _thRealIdx++;
-      const name = headers[ci] || `Col${ci + 1}`;
-      const isDel = _deletedCols.has(name);
-      const isAdd = _addedCols.has(name);
+      const ci    = _thRealIdx++;
+      const name  = headers[ci] || `Col${ci + 1}`;
       const isSel = _selCols.has(ci);
-      const cls   = isDel ? 'eth-deleted' : isAdd ? 'eth-added' : isSel ? 'eth-checked' : '';
+      const cls   = dcol.added ? 'eth-added' : isSel ? 'eth-checked' : '';
       html += `<th><div class="eth-wrap${cls ? ' ' + cls : ''}" data-col="${ci}">
         <div class="eth-cb">
           <input type="checkbox" data-colidx="${ci}" ${isSel ? 'checked' : ''} style="cursor:pointer;accent-color:var(--accent)">
@@ -298,7 +308,7 @@ function _renderTable() {
     html += `<tr${excl ? ' class="etr-excl"' : ''}>`;
     html += `<td class="etn">${absRi + 1}${excl ? `<span class="etc-badge etc-badge-${excl}">${excl.toUpperCase()}</span>` : ''}</td>`;
     let _tdRealIdx = 0;
-    for (const dcol of displayCols) {
+    for (const dcol of _layout) {
       if (dcol.type === 'ghost') {
         const val = dcol.values[absRi] ?? '';
         html += `<td style="color:var(--red)" title="${esc(dcol.name)}">${esc(val)}</td>`;
@@ -314,7 +324,7 @@ function _renderTable() {
           const badge   = (!isEmpty && corr.subType) ? (_SUBTYPE_TAG[corr.subType] || '') : '';
           const style   = color ? ` style="color:${color}"` : '';
           html += `<td class="${cls}"${style} data-rowabs="${absRi}" data-col="${ci}" title="${esc(corr.orig)} → ${esc(isEmpty ? '(vacío)' : corr.newVal)}">${esc(display)}${badge}</td>`;
-        } else if (_editedCells.has(`${absRi}:${ci}`)) {
+        } else if (dcol.edited.has(absRi)) {
           html += `<td class="etc-edited" data-rowabs="${absRi}" data-col="${ci}" title="${esc(raw)}">${esc(raw)}</td>`;
         } else {
           html += `<td data-rowabs="${absRi}" data-col="${ci}" title="${esc(raw)}">${esc(raw)}</td>`;
@@ -351,7 +361,7 @@ function _renderTable() {
   // Doble clic en celda → edición inline
   tbl.querySelector('tbody')?.addEventListener('dblclick', e => {
     const td = e.target.closest('td[data-rowabs]');
-    if (!td) return;
+    if (!td || e.target.closest('.cell-edit-input')) return;
     _startCellEdit(td);
   });
 
@@ -361,13 +371,12 @@ function _renderTable() {
 
 function _updateColClasses() {
   if (!_csv) return;
-  document.querySelectorAll('#editor-tbl thead .eth-wrap').forEach(wrap => {
-    const ci   = parseInt(wrap.dataset.col, 10);
-    const name = _csv.headers[ci] || '';
+  const reals = _layout.filter(c => c.type === 'real');
+  document.querySelectorAll('#editor-tbl thead .eth-wrap[data-col]').forEach(wrap => {
+    const ci = parseInt(wrap.dataset.col, 10);
     wrap.className = 'eth-wrap';
-    if (_deletedCols.has(name))  wrap.classList.add('eth-deleted');
-    else if (_addedCols.has(name)) wrap.classList.add('eth-added');
-    else if (_selCols.has(ci))   wrap.classList.add('eth-checked');
+    if (reals[ci]?.added)      wrap.classList.add('eth-added');
+    else if (_selCols.has(ci)) wrap.classList.add('eth-checked');
   });
 }
 
@@ -417,7 +426,9 @@ function _renderSidebar() {
     html += `<div class="editor-panel-divider" style="margin:6px 0"></div>
       <div class="editor-tool-panel" id="editor-tool-panel">${_buildPanel(_activeTool)}</div>`;
   }
+  const scroll = container.scrollTop;
   container.innerHTML = html;
+  container.scrollTop = scroll;
 
   container.querySelectorAll('.editor-tool-btn').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -496,7 +507,7 @@ function _wAddCol() {
     if (!name) return;
     _pushHistory();
     _csv = addColumn(_csv, name);
-    _addedCols.add(name);
+    _layout = [_realCol(true), ..._layout];
     _selCols = new Set();
     _renderTable(); _renderPagination(); _renderSidebar();
     toast(t('toast.editor_col_added'));
@@ -803,7 +814,9 @@ function _startCellEdit(td) {
     _csv = { ..._csv, rows: _csv.rows.map((r, ri) =>
       ri === absRi ? r.map((v, i) => i === ci ? newVal : v) : r
     )};
-    _editedCells = new Set([..._editedCells, `${absRi}:${ci}`]);
+    const reals = _layout.filter(c => c.type === 'real');
+    reals[ci] = { ...reals[ci], edited: new Set(reals[ci].edited).add(absRi) };
+    _layout = _withReals(reals);
     // Delegar a main window: actualiza estado + invalida overlay
     _renderTable();
   };
@@ -1028,6 +1041,11 @@ function _wMerge() {
     if (sep && !seps.includes(sep)) _saveMergeSeps([sep, ...seps].slice(0, 3));
     _pushHistory();
     _csv = mergeColumns(_csv, idxs, sep, skipEmpty, deleteSrc, customHeader);
+    if (deleteSrc) {
+      let ci = 0;
+      _layout = _layout.filter(c => c.type === 'ghost' || !idxs.includes(ci++));
+    }
+    _layout = [_realCol(true), ..._layout];
     _selCols = new Set();
     _renderTable(); _renderPagination(); _renderSidebar();
     toast(t('toast.editor_merged'));
@@ -1091,11 +1109,11 @@ function _wSplit() {
     const custom = document.querySelector('input[name="ep-split-type"]:checked')?.value === 'custom';
     const saved  = _loadSplitCustom();
     if (custom && !saved.includes(delim)) _saveSplitCustom([delim, ...saved].slice(0, 3));
-    const origName   = _csv.headers[colIdx] || `Col${colIdx + 1}`;
-    const addedNames = Array.from({ length: newColCount }, (_, i) => `${origName}_${i + 2}`);
     _pushHistory();
     _csv = newCsv;
-    addedNames.forEach(n => _addedCols.add(n));
+    const reals = _layout.filter(c => c.type === 'real');
+    const at    = _layout.indexOf(reals[colIdx]) + 1;
+    _layout = [..._layout.slice(0, at), ...Array.from({ length: newColCount }, () => _realCol(true)), ..._layout.slice(at)];
     _selCols = new Set();
     _renderTable(); _renderPagination(); _renderSidebar();
     toast(t('toast.editor_split_ok', newColCount));
@@ -1120,23 +1138,16 @@ function _wDelete() {
   document.getElementById('ep-delete-apply')?.addEventListener('click', () => {
     if (!_csv || !_pendingDelete.size) return;
     const sortedIdxs = [..._pendingDelete].sort((a, b) => a - b);
-    const names = sortedIdxs.map(i => _csv.headers[i]).filter(Boolean);
-    // Construir displayCols con fantasmas en su posición original
-    const base = _displayCols || _csv.headers.map(name => ({ type: 'real', name }));
-    const newDisplay = [...base];
-    let realCount = 0, dPtr = 0;
-    for (let i = 0; i < newDisplay.length; i++) {
-      if (newDisplay[i].type === 'ghost') continue;
-      if (dPtr < sortedIdxs.length && realCount === sortedIdxs[dPtr]) {
-        newDisplay[i] = { type: 'ghost', name: newDisplay[i].name, values: _csv.rows.map(r => r[sortedIdxs[dPtr]] ?? '') };
-        dPtr++;
-      }
-      realCount++;
-    }
     _pushHistory();
+    let ci = 0;
+    _layout = _layout.map(c => {
+      if (c.type === 'ghost') return c;
+      const i = ci++;
+      return _pendingDelete.has(i)
+        ? { type: 'ghost', name: _csv.headers[i], values: _csv.rows.map(r => r[i] ?? '') }
+        : c;
+    });
     _csv = deleteColumns(_csv, sortedIdxs);
-    _displayCols = newDisplay;
-    names.forEach(n => _deletedCols.add(n));
     _selCols = new Set();
     _pendingDelete = new Set();
     _renderTable(); _renderPagination(); _renderSidebar();
@@ -1223,6 +1234,8 @@ function _wReorder() {
   document.getElementById('ep-reorder-apply')?.addEventListener('click', () => {
     if (!_csv) return;
     _pushHistory();
+    const reals = _layout.filter(c => c.type === 'real');
+    _layout = _withReals(_reorderOrder.map(i => reals[i]));
     _csv = reorderColumns(_csv, _reorderOrder);
     _reorderOrder = _csv.headers.map((_, i) => i);
     _selCols = new Set();
@@ -1551,82 +1564,52 @@ function _wReplace() {
 
 // ── Undo ──────────────────────────────────────────────────────
 
+const _snapshot = () => ({ csv: _csv, layout: _layout });
+
 function _pushHistory() {
-  const snap = {
-    csv: { headers: [..._csv.headers], rows: _csv.rows.map(r => [...r]), sep: _csv.sep },
-    deletedCols:  new Set(_deletedCols),
-    displayCols:  _displayCols ? [..._displayCols] : null,
-    addedCols:    new Set(_addedCols),
-  };
-  _prepHistory.push(snap);
+  _prepHistory.push(_snapshot());
   if (_prepHistory.length > 30) _prepHistory.shift();
   _redoHistory = [];
 }
 
-function _undo() {
-  if (!_prepHistory.length) { toast(t('toast.editor_undo_empty')); return; }
-  const cur = {
-    csv: { headers: [..._csv.headers], rows: _csv.rows.map(r => [...r]), sep: _csv.sep },
-    deletedCols:  new Set(_deletedCols),
-    displayCols:  _displayCols ? [..._displayCols] : null,
-    addedCols:    new Set(_addedCols),
-  };
-  _redoHistory.push(cur);
-  if (_redoHistory.length > 30) _redoHistory.shift();
-  const prev = _prepHistory.pop();
-  _csv         = prev.csv;
-  _deletedCols = prev.deletedCols;
-  _displayCols = prev.displayCols || null;
-  _addedCols   = prev.addedCols;
+function _restore(from, to, emptyKey, okKey) {
+  if (!from.length) { toast(t(emptyKey)); return; }
+  to.push(_snapshot());
+  if (to.length > 30) to.shift();
+  ({ csv: _csv, layout: _layout } = from.pop());
   _selCols = new Set();
   _pendingDelete = new Set();
   _reorderOrder  = [];
   _renderTable(); _renderPagination(); _renderSidebar();
-  toast(t('toast.editor_undo_ok'));
+  toast(t(okKey));
 }
 
-function _redo() {
-  if (!_redoHistory.length) { toast(t('toast.editor_redo_empty')); return; }
-  const cur = {
-    csv: { headers: [..._csv.headers], rows: _csv.rows.map(r => [...r]), sep: _csv.sep },
-    deletedCols:  new Set(_deletedCols),
-    displayCols:  _displayCols ? [..._displayCols] : null,
-    addedCols:    new Set(_addedCols),
-  };
-  _prepHistory.push(cur);
-  if (_prepHistory.length > 30) _prepHistory.shift();
-  const next = _redoHistory.pop();
-  _csv         = next.csv;
-  _deletedCols = next.deletedCols;
-  _displayCols = next.displayCols || null;
-  _addedCols   = next.addedCols;
-  _selCols = new Set();
-  _pendingDelete = new Set();
-  _reorderOrder  = [];
-  _renderTable(); _renderPagination(); _renderSidebar();
-  toast(t('toast.editor_redo_ok'));
-}
+const _undo = () => _restore(_prepHistory, _redoHistory, 'toast.editor_undo_empty', 'toast.editor_undo_ok');
+const _redo = () => _restore(_redoHistory, _prepHistory, 'toast.editor_redo_empty', 'toast.editor_redo_ok');
 
 async function _saveAs() {
   if (!_csv) return;
-  const text = toCSV(_csv.headers, _csv.rows, _csv.sep || ',');
+  const csv  = _csv;
+  const text = '\uFEFF' + toCSV(csv.headers, csv.rows, csv.sep || ',');
   const now  = new Date();
   const pad  = n => String(n).padStart(2, '0');
   const ts   = `_${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}${pad(now.getHours())}${pad(now.getMinutes())}`;
   const base = document.getElementById('editor-filename')?.textContent?.trim() || 'export.csv';
   const dot  = base.lastIndexOf('.');
-  const suggestedName = dot > 0 ? base.slice(0, dot) + ts + base.slice(dot) : base + ts + '.csv';
+  const ext  = csv.sep === '\t' ? '.tsv' : '.csv';
+  const suggestedName = (dot > 0 ? base.slice(0, dot) : base) + ts + ext;
 
   if ('showSaveFilePicker' in window) {
     try {
       const handle = await window.showSaveFilePicker({
         suggestedName,
         startIn: 'downloads',
-        types: [{ description: 'CSV', accept: { 'text/csv': ['.csv'] } }],
+        types: [{ description: 'CSV', accept: { 'text/csv': [ext] } }],
       });
       const writable = await handle.createWritable();
       await writable.write(text);
       await writable.close();
+      _savedCsv = csv;
       toast(t('toast.editor_saved'));
     } catch (e) {
       if (e.name !== 'AbortError') toast(t('toast.editor_save_error'));
@@ -1639,6 +1622,7 @@ async function _saveAs() {
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
+    _savedCsv = csv;
     toast(t('toast.editor_saved'));
   }
 }
