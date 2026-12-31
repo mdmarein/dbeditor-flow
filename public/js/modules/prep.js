@@ -141,46 +141,64 @@ function _applyFormat(val, type, pattern) {
   if (type === 'number')   return _formatNumber(val, pattern);
   if (type === 'percent')  return _formatNumber(val, pattern);
   if (type === 'date')     return _formatDate(val, pattern);
-  if (type === 'currency') {
-    const numPat = pattern.startsWith('$') ? pattern.slice(1) : pattern;
-    const clean  = String(val).trim().replace(/^\$\s*/, '');
-    const parsed = parseFloat(clean.replace(/\./g, '').replace(',', '.'));
-    if (isNaN(parsed)) return val;
-    return '$' + _formatNumber(clean, numPat);
-  }
+  if (type === 'currency') return _formatCurrency(val, pattern);
   return val;
+}
+
+// Devuelve un número solo si TODA la celda lo es. Ante ambigüedad ('1.234') manda el formato argentino.
+function _parseNumber(str) {
+  const forms = [
+    [/^[+-]?[1-9]\d{0,2}(\.\d{3})+(,\d+)?$/, s => s.replace(/\./g, '').replace(',', '.')],
+    [/^[+-]?\d+(,\d+)?$/,                   s => s.replace(',', '.')],
+    [/^[+-]?[1-9]\d{0,2}(,\d{3})+(\.\d+)?$/, s => s.replace(/,/g, '')],
+    [/^[+-]?\d+\.\d+$/,                      s => s],
+  ];
+  const form = forms.find(([re]) => re.test(str));
+  if (!form) return null;
+  const plain = form[1](str);
+  // Más de 15 dígitos pierde precisión (IDs, tarjetas, CBU)
+  return plain.replace(/\D/g, '').length > 15 ? null : Number(plain);
+}
+
+function _formatCurrency(val, pattern) {
+  const m = String(val).trim().match(/^(-?)\s*\$?\s*(.+)$/);
+  const n = m ? _parseNumber(m[2]) : null;
+  if (n === null) return val;
+  const signed = m[1] ? -n : n;
+  const out = _render(signed, pattern.replace(/^\$/, ''));
+  return out.startsWith('-') ? '-$' + out.slice(1) : '$' + out;
 }
 
 // Formatea un número con convención argentina: '.' miles, ',' decimal
 // Patrón: '0000' sin sep, '0.000' miles con punto, '0000,00' decimales con coma,
 //         '0.000,00' ambos; sufijo '%' opcional.
 function _formatNumber(val, pattern) {
-  const isPercent    = pattern.endsWith('%');
-  const pat          = isPercent ? pattern.slice(0, -1) : pattern;
+  let str = String(val).trim();
+  if (pattern.endsWith('%')) str = str.replace(/\s*%$/, '');
+  const n = _parseNumber(str);
+  return n === null ? val : _render(n, pattern);
+}
 
-  // Parsear valor en convención argentina: quitar puntos de miles, coma → punto decimal
-  const clean = String(val).trim().replace(/\./g, '').replace(',', '.');
-  const n = parseFloat(clean);
-  if (isNaN(n)) return val;
+function _render(n, pattern) {
+  const isPercent = pattern.endsWith('%');
+  const pat       = isPercent ? pattern.slice(0, -1) : pattern;
+  const suffix    = isPercent ? '%' : '';
 
   // Patrón de cero inicial: solo dígitos cero (ej. "00" → mínimo 2 dígitos con padding)
   if (/^0+$/.test(pat)) {
-    return Math.trunc(Math.abs(n)).toString().padStart(pat.length, '0');
+    const int = Math.trunc(n);
+    return (int < 0 ? '-' : '') + String(Math.abs(int)).padStart(pat.length, '0') + suffix;
   }
 
   const hasThousands = pat.includes('.');
   const decMatch     = pat.match(/,(\d+)$/);
   const decimals     = decMatch ? decMatch[1].length : 0;
 
-  const fixed = n.toFixed(decimals);           // siempre usa punto como decimal
-  const [intPart, decPart] = fixed.split('.');
+  const [intPart, decPart] = n.toFixed(decimals).split('.');
   const intFormatted = hasThousands
     ? intPart.replace(/\B(?=(\d{3})+(?!\d))/g, '.')
     : intPart;
-  const result = decimals > 0 && decPart !== undefined
-    ? `${intFormatted},${decPart}`
-    : intFormatted;
-  return isPercent ? result + '%' : result;
+  return (decPart !== undefined ? `${intFormatted},${decPart}` : intFormatted) + suffix;
 }
 
 export function formatSample(val, type, pattern) {
@@ -199,33 +217,24 @@ function _formatDate(val, pattern) {
     .replace('dd',   String(d.day).padStart(2, '0'));
 }
 
+// Acepta dd/mm/yyyy, dd/mm/yy y yyyy-mm-dd (con hora opcional). Cualquier otra cosa queda intacta.
 function _parseDate(str) {
-  // Formatos comunes: dd/mm/yyyy, yyyy-mm-dd, dd-mm-yyyy, mm/dd/yyyy
-  const patterns = [
-    /^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/,  // dd/mm/yyyy o mm/dd/yyyy
-    /^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})$/,  // yyyy-mm-dd
-    /^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2})$/,  // dd/mm/yy
-  ];
-  for (const p of patterns) {
-    const m = str.match(p);
-    if (m) {
-      const [, a, b, c] = m;
-      if (c.length === 4) {
-        // Asumir dd/mm/yyyy
-        return { day: parseInt(a), month: parseInt(b), year: parseInt(c) };
-      }
-      if (a.length === 4) {
-        // yyyy-mm-dd
-        return { day: parseInt(c), month: parseInt(b), year: parseInt(a) };
-      }
-      // dd/mm/yy
-      const year = parseInt(c) + (parseInt(c) < 50 ? 2000 : 1900);
-      return { day: parseInt(a), month: parseInt(b), year };
-    }
+  const m = str.match(/^(\d{1,4})([\/.-])(\d{1,2})\2(\d{1,4})(?:[T ]\d{1,2}:\d{2}.*)?$/);
+  if (!m) return null;
+  const [, a, , b, c] = m;
+  let day, year;
+  if (a.length === 4 && c.length <= 2) {
+    day = Number(c); year = Number(a);
+  } else if (a.length <= 2 && (c.length === 4 || c.length === 2)) {
+    day = Number(a);
+    year = c.length === 4 ? Number(c) : Number(c) + (Number(c) < 50 ? 2000 : 1900);
+  } else {
+    return null;
   }
-  const d = new Date(str);
-  if (!isNaN(d)) return { day: d.getDate(), month: d.getMonth() + 1, year: d.getFullYear() };
-  return null;
+  const month = Number(b);
+  const d = new Date(Date.UTC(year, month - 1, day));
+  const valid = d.getUTCMonth() === month - 1 && d.getUTCDate() === day;
+  return valid ? { day, month, year } : null;
 }
 
 // ── 6. Quitar espacios y delimitadores ───────────────────────

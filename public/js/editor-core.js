@@ -16,7 +16,7 @@ import {
   applySpaces, applySpacesValue, applyRemoveByPos, removeByPosValue,
   applyCase, applyCaseValue, applyAddText, addTextValue, applyReplace, replaceValue,
 } from './modules/prep.js';
-import { parseCSV, toCSV } from './modules/parser.js';
+import { parseCSV, toCSV, decodeText } from './modules/parser.js';
 import { parseXLSX } from './modules/xlsx-parser.js';
 
 const SINGLE_COL_TOOLS = new Set(['split', 'rename', 'format', 'case', 'spaces', 'remove_pos', 'add_text', 'replace']);
@@ -127,12 +127,6 @@ function _wireDropZone() {
   });
 }
 
-function _decodeBuffer(buf) {
-  let text = new TextDecoder('utf-8').decode(buf);
-  if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
-  return text;
-}
-
 function _loadFile(file) {
   const isXlsx = /\.xlsx$/i.test(file.name);
   if (!isXlsx && !/\.(csv|tsv)$/i.test(file.name)) { toast(t('toast.csv_only')); return; }
@@ -146,7 +140,7 @@ function _loadFile(file) {
         csv = { headers, rows, sep };
       } catch (err) { toast(err.message || t('toast.read_error'), 'error'); return; }
     } else {
-      csv = parseCSV(_decodeBuffer(buf), 0);
+      csv = parseCSV(decodeText(buf), 0);
     }
     if (!csv.headers.length) { toast(t('toast.read_error'), 'error'); return; }
     _initCsv(csv, file.name);
@@ -163,6 +157,9 @@ function _initCsv(csv, filename) {
   _prepHistory  = [];
   _redoHistory  = [];
   _selCols      = new Set();
+  _pendingDelete = new Set();
+  _reorderOrder = [];
+  _page         = 0;
   _sbExpanded   = false;
   _activeTool   = null;
   const sb       = document.getElementById('editor-sidebar');
@@ -259,6 +256,7 @@ function _renderTable() {
   if (!tbl) return;
   const { headers, rows } = _csv;
   const total = rows.length;
+  _page = _pageSize > 0 ? Math.max(0, Math.min(_page, Math.ceil(total / _pageSize) - 1)) : 0;
   const start = _pageSize > 0 ? _page * _pageSize : 0;
   const end   = _pageSize > 0 ? Math.min(start + _pageSize, total) : total;
   const vis   = rows.slice(start, end);
@@ -433,9 +431,11 @@ function _renderSidebar() {
         if (iconExp)  iconExp.style.display  = '';
         if (iconColl) iconColl.style.display = 'none';
         _activeTool = tool;
+        if (tool === 'reorder') _reorderOrder = [];
         if (tool === 'delete') _pendingDelete = new Set(_selCols);
         if (SINGLE_COL_TOOLS.has(tool) && _selCols.size > 1) { const first = [..._selCols][0]; _selCols.clear(); _selCols.add(first); }
       } else {
+        if (tool === 'reorder' && _activeTool !== tool) _reorderOrder = [];
         if (tool === 'delete' && _activeTool !== tool) _pendingDelete = new Set(_selCols);
         if (SINGLE_COL_TOOLS.has(tool) && _activeTool !== tool && _selCols.size > 1) { const first = [..._selCols][0]; _selCols.clear(); _selCols.add(first); }
         _activeTool = (_activeTool === tool) ? null : tool;
@@ -1014,13 +1014,6 @@ function _wMerge() {
 
   const mergeInp = document.getElementById('ep-merge-sep');
   mergeInp?.addEventListener('input', _updateMergePreview);
-  mergeInp?.addEventListener('blur', () => {
-    const val = mergeInp.value;
-    if (val === '') return;
-    const seps = _loadMergeSeps();
-    if (!seps.includes(val)) { seps.unshift(val); if (seps.length > 3) seps.length = 3; _saveMergeSeps(seps); _renderToolPanel(); }
-  });
-
   document.getElementById('ep-merge-skip')?.addEventListener('change', _updateMergePreview);
 
   document.getElementById('ep-merge-apply')?.addEventListener('click', () => {
@@ -1031,6 +1024,8 @@ function _wMerge() {
     const customHeader = document.getElementById('ep-merge-title')?.value.trim() || null;
     const idxs         = [..._selCols].sort((a, b) => a - b);
     _saveLastMergeSep(sep);
+    const seps = _loadMergeSeps();
+    if (sep && !seps.includes(sep)) _saveMergeSeps([sep, ...seps].slice(0, 3));
     _pushHistory();
     _csv = mergeColumns(_csv, idxs, sep, skipEmpty, deleteSrc, customHeader);
     _selCols = new Set();
@@ -1073,13 +1068,6 @@ function _wSplit() {
 
   const cusInp = document.getElementById('ep-split-custom');
   cusInp?.addEventListener('input', _updateSplitPreview);
-  cusInp?.addEventListener('blur', () => {
-    const val = cusInp.value.trim();
-    if (!val) return;
-    const arr = _loadSplitCustom();
-    if (!arr.includes(val)) { arr.unshift(val); if (arr.length > 3) arr.length = 3; _saveSplitCustom(arr); _renderToolPanel(); }
-  });
-
   document.getElementById('ep-split-cus-pres')?.addEventListener('click', (e) => {
     const chip = e.target.closest('[data-splitcus]');
     const del  = e.target.closest('[data-delcus]');
@@ -1100,6 +1088,9 @@ function _wSplit() {
     if (!delim) return;
     const { csv: newCsv, newColCount } = splitColumn(_csv, colIdx, delim);
     if (newColCount === 0) return;
+    const custom = document.querySelector('input[name="ep-split-type"]:checked')?.value === 'custom';
+    const saved  = _loadSplitCustom();
+    if (custom && !saved.includes(delim)) _saveSplitCustom([delim, ...saved].slice(0, 3));
     const origName   = _csv.headers[colIdx] || `Col${colIdx + 1}`;
     const addedNames = Array.from({ length: newColCount }, (_, i) => `${origName}_${i + 2}`);
     _pushHistory();
@@ -1149,7 +1140,7 @@ function _wDelete() {
     _selCols = new Set();
     _pendingDelete = new Set();
     _renderTable(); _renderPagination(); _renderSidebar();
-    toast(t('toast.editor_deleted', idxs.length));
+    toast(t('toast.editor_deleted', sortedIdxs.length));
   });
 }
 
@@ -1301,13 +1292,16 @@ function _wFormat() {
     if (all.length >= FMT_MAX) return;
     _prepFormats = { ..._prepFormats, [type]: [...user, pat] };
     fetch('/api/prep-formats', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(_prepFormats) }).catch(() => {});
+    // Redibujar para mostrar el preset, sin perder la pestaña ni el patrón
     _renderToolPanel();
+    document.querySelector(`[data-fmtab="${type}"]`)?.click();
+    const patInp = document.getElementById(`ep-fmt-${type}-pat`);
+    if (patInp) { patInp.value = pat; patInp.dispatchEvent(new Event('input')); }
   };
 
   ALL_FMT.forEach(type => {
     const inp = document.getElementById(`ep-fmt-${type}-pat`);
     if (inp) {
-      inp.addEventListener('blur',  () => _doAutoSave(type, inp.value.trim()));
       inp.addEventListener('input', () => {
         document.getElementById(`ep-fmt-${type}-pres`)?.querySelectorAll('.editor-preset-chip').forEach(c => c.classList.remove('active'));
         _updateFmtPreview(type);
@@ -1345,6 +1339,7 @@ function _wFormat() {
       _pushHistory();
       _csv = formatColumn(_csv, ci, type, pat);
       _renderTable();
+      _doAutoSave(type, pat);
       toast(t('toast.editor_op_ok'));
     });
 
@@ -1584,6 +1579,8 @@ function _undo() {
   _displayCols = prev.displayCols || null;
   _addedCols   = prev.addedCols;
   _selCols = new Set();
+  _pendingDelete = new Set();
+  _reorderOrder  = [];
   _renderTable(); _renderPagination(); _renderSidebar();
   toast(t('toast.editor_undo_ok'));
 }
@@ -1604,6 +1601,8 @@ function _redo() {
   _displayCols = next.displayCols || null;
   _addedCols   = next.addedCols;
   _selCols = new Set();
+  _pendingDelete = new Set();
+  _reorderOrder  = [];
   _renderTable(); _renderPagination(); _renderSidebar();
   toast(t('toast.editor_redo_ok'));
 }

@@ -7,7 +7,7 @@ import { t } from './i18n.js';
 
 // ── DOM ──────────────────────────────────────────────────────
 export const $ = id => document.getElementById(id);
-export const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+export const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 export const show = id => $(id)?.classList.remove('hidden');
 export const hide = id => $(id)?.classList.add('hidden');
 export const lock   = id => $(id)?.classList.add('locked');

@@ -100,6 +100,9 @@ const API = {
 
   // POST /api/prep-formats → guardar presets de formato
   'POST /api/prep-formats': async (req, res) => {
+    // Exigir JSON obliga a otras webs a un preflight que no se responde
+    if (!String(req.headers['content-type']).startsWith('application/json'))
+      return json(res, 415, { ok: false, error: 'Content-Type debe ser application/json' });
     try {
       const body = await parseBody(req);
       if (body.number   !== undefined && !Array.isArray(body.number))   throw new Error('number debe ser un array');
@@ -126,14 +129,10 @@ const API = {
 
 // ── Servidor ─────────────────────────────────────────────────
 const server = http.createServer((req, res) => {
-  const { pathname } = new URL(req.url, 'http://localhost');
+  let pathname;
+  try { ({ pathname } = new URL(req.url, 'http://localhost')); }
+  catch { res.writeHead(400); res.end('Bad request'); return; }
   const method  = req.method;
-
-  // CORS para desarrollo
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-  if (method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
 
   // API routes
   const route = `${method} ${pathname}`;
@@ -147,8 +146,8 @@ const server = http.createServer((req, res) => {
   }
 
   fs.stat(filePath, (err, stat) => {
-    if (err) {
-      if (err.code === 'ENOENT') {
+    if (err || !stat.isFile()) {
+      if (!err || err.code === 'ENOENT') {
         // SPA fallback: servir index.html
         fs.readFile(path.join(PUBLIC_DIR, 'index.html'), (e2, d2) => {
           if (e2) { res.writeHead(404); res.end('Not found'); return; }
@@ -166,7 +165,7 @@ const server = http.createServer((req, res) => {
       'Cache-Control': 'no-cache',
       'Content-Length': stat.size,
     });
-    fs.createReadStream(filePath).pipe(res);
+    fs.createReadStream(filePath).on('error', () => res.destroy()).pipe(res);
   });
 });
 

@@ -63,8 +63,8 @@ if [ -z "\$NODE" ]; then
 fi
 
 # Matar el servidor si ya estaba corriendo, para reiniciarlo limpio
-if lsof -i :\$PORT -t &>/dev/null 2>&1; then
-  kill \$(lsof -i :\$PORT -t) 2>/dev/null
+if lsof -i :\$PORT -sTCP:LISTEN -t &>/dev/null 2>&1; then
+  kill \$(lsof -i :\$PORT -sTCP:LISTEN -t) 2>/dev/null
   sleep 0.5
 fi
 
@@ -75,7 +75,7 @@ nohup env LAUNCHED_BY_APP=1 "\$NODE" server.js >> "\$PROJECT_DIR/server.log" 2>&
 # Esperar a que el servidor levante (max 8 segundos)
 for i in {1..16}; do
   sleep 0.5
-  if lsof -i :\$PORT -t &>/dev/null 2>&1; then
+  if lsof -i :\$PORT -sTCP:LISTEN -t &>/dev/null 2>&1; then
     open "\$URL"
     exit 0
   fi
