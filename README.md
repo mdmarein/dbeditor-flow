@@ -18,14 +18,13 @@ Editor standalone de archivos CSV, TSV y XLSX. Sin dependencias npm, sin build s
 
 Cargás un archivo CSV, TSV o XLSX y lo editás directamente en una interfaz tipo planilla:
 
-- Edita celdas directamente con doble clic
-- Dividir columnas por delimitador
-- Eliminar, agregar, reordenar y renombrar columnas
-- Formatear: mayúsculas/minúsculas, recorte de espacios, búsqueda y reemplazo, agregar texto, presets de número/moneda/porcentaje/fecha
-- Quitar caracteres por posición (inicio o fin)
-- Merge: combinar dos columnas en una
-- Deshacer / rehacer (hasta 30 pasos)
-- Exportá el resultado en CSV con un clic
+- Editá celdas con doble clic
+- Eliminá, agregá, reordená, renombrá, dividí y uní columnas
+- Limpiá valores: mayúsculas/minúsculas, espacios y HTML, buscar y reemplazar, agregar o quitar texto
+- Dale formato a números, montos, porcentajes y fechas, con convención argentina (`1.234,50`)
+- Vista previa antes de aplicar, y deshacer / rehacer (hasta 30 pasos)
+- Exportá a CSV o TSV; tu archivo original no se modifica
+- Aviso antes de perder cambios sin descargar
 - Interfaz bilingüe (**español / inglés**) y con **tema claro y oscuro**
 
 ---
@@ -111,6 +110,8 @@ Abrí el Símbolo del sistema en la carpeta del proyecto y escribí:
 node server.js
 ```
 
+También podés usar `bash start.sh` (Mac/Linux) o `start.bat` (Windows), que además verifican que Node.js esté instalado.
+
 ---
 
 ### Opción 2 — Instalar como app con ícono (recomendado)
@@ -129,7 +130,7 @@ Podés crear un acceso directo con ícono en tu escritorio para abrir DBEditor F
 5. **Las siguientes veces:** doble clic normal
 
 > El app inicia el servidor automáticamente y abre el navegador en `http://localhost:3100`.  
-> Si el servidor ya está corriendo, solo abre el navegador.
+> Si el servidor ya está corriendo, lo reinicia. Si movés la carpeta del proyecto o actualizás desde una versión anterior, volvé a ejecutar el script.
 
 #### Windows — Crear acceso directo
 
@@ -140,6 +141,8 @@ Podés crear un acceso directo con ícono en tu escritorio para abrir DBEditor F
 5. Doble clic en el ícono para iniciar la app
 
 > Si aparece un error de permisos, clic derecho → **Ejecutar como administrador**.
+
+El acceso directo reutiliza el servidor si ya está corriendo. Después de actualizar la app, cerrá `node.exe` desde el Administrador de tareas (o reiniciá la PC). En Linux no hay instalador: usá la opción 1.
 
 ---
 
@@ -153,7 +156,11 @@ http://localhost:3100
 
 Si usás el ícono instalado, el navegador se abre automáticamente.
 
-Para cerrar el servidor desde la terminal: presioná `Ctrl + C`.
+Para cerrar el servidor desde la terminal: presioná `Ctrl + C`. Si lo abriste con el ícono en Mac:
+
+```bash
+kill $(lsof -i :3100 -sTCP:LISTEN -t)
+```
 
 **Cambiar puerto (opcional):**
 ```bash
@@ -171,34 +178,44 @@ Arrastrá tu archivo CSV, TSV o XLSX a la pantalla (o hacé clic para buscarlo).
 - El separador (coma `,`, punto y coma `;` o tabulación `\t`) — para CSV/TSV
 - La codificación (UTF-8, UTF-16 o Windows-1252) — para CSV/TSV
 
-Para archivos **XLSX**: se lee la primera hoja. Las fórmulas muestran el valor cacheado. Las fechas aparecen como número serial de Excel y la herramienta de formato no las convierte. Requiere Chrome 80+, Firefox 113+ o Safari 16.4+.
+La primera fila con datos se usa como encabezado y las filas vacías se ignoran. Si una fila tiene más celdas que el encabezado, se agregan columnas (`Col N`) para no perder datos.
+
+Para archivos **XLSX**: se lee la primera hoja del libro. Las fórmulas muestran el valor guardado. Las fechas aparecen como número serial de Excel y la herramienta de formato no las convierte. Requiere Chrome 103+, Firefox 113+ o Safari 16.4+.
 
 ### Editar
 
-La tabla aparece paginada. Podés editar una celda con doble clic, o usar las herramientas del sidebar:
+La tabla aparece paginada (4, 8, 16, 32, 64 o todas las filas). Editá una celda con doble clic: `Enter` guarda, `Esc` cancela y `Tab` pasa a la siguiente.
 
-| Herramienta | Qué hace |
-|-------------|----------|
-| **Dividir** | Separa una columna en dos por delimitador |
-| **Eliminar** | Borra una o varias columnas |
-| **Agregar** | Inserta una columna vacía |
-| **Reordenar** | Cambia el orden de las columnas |
-| **Renombrar** | Cambia el nombre del header |
-| **Merge** | Combina dos columnas en una |
-| **Formato** | Aplica presets de número, moneda, porcentaje o fecha |
-| **Mayúsculas/minúsculas** | Convierte el case de los valores |
-| **Espacios** | Recorta espacios al inicio/fin o los elimina todos |
-| **Agregar texto** | Añade prefijo o sufijo a los valores |
-| **Buscar y reemplazar** | Reemplaza texto en la columna |
-| **Quitar por posición** | Elimina N caracteres desde el inicio o el final |
+Para las herramientas del sidebar, tildá la columna en el encabezado y elegí la herramienta:
+
+| Herramienta | Columnas | Qué hace |
+|-------------|----------|----------|
+| **Eliminar** | Una o varias | Las quita; quedan tachadas en rojo a modo de referencia y no se exportan |
+| **Agregar** | — | Inserta una columna vacía al principio |
+| **Reordenar** | Todas | Arrastrando o con las flechas |
+| **Renombrar** | Una | Cambia el encabezado |
+| **Split** | Una | Divide por espacio, salto de línea, coma, punto y coma o un delimitador propio, en tantas columnas como haga falta |
+| **Merge** | Dos o más | Las une en una columna nueva al principio, con el separador que elijas; puede saltear vacías y eliminar las originales |
+| **Formato** | Una | Número, moneda, porcentaje o fecha, con patrones predefinidos o propios |
+| **Case** | Una | Siete conversiones de mayúsculas y minúsculas |
+| **Espacios** | Una | Espacios sobrantes o todos, saltos de línea, entidades y etiquetas HTML, delimitadores y caracteres no imprimibles |
+| **Quitar por posición** | Una | Por rango, primeros/últimos N caracteres, o antes/después de un texto |
+| **Agregar texto** | Una | Al inicio, al final o cada N caracteres |
+| **Reemplazar** | Una | Busca un texto exacto (distingue mayúsculas) y lo reemplaza |
+
+**Formato** solo convierte las celdas que enteras son un número o una fecha válida (`dd/mm/aaaa`, `dd/mm/aa` o `aaaa-mm-dd`); el resto queda como está. Un valor ambiguo como `1.234` se interpreta en formato argentino (mil doscientos treinta y cuatro).
+
+Las columnas agregadas se marcan en naranja y las celdas editadas a mano, en negrita.
 
 ### Deshacer / rehacer
 
-Botones `↩` y `↪` en el header — deshacé hasta 30 pasos.
+Botones **Deshacer** y **Rehacer** sobre la tabla, hasta 30 pasos.
 
 ### Exportar
 
-Botón **Descargar CSV** — descarga el archivo con todos los cambios aplicados.
+Botón de descarga (**Guardar como CSV**). Genera `nombre_AAAAMMDDHHMM.csv` en UTF-8 con BOM (para que Excel muestre bien los acentos) y conserva el separador original; los TSV salen como `.tsv`. En Chrome y Edge podés elegir dónde guardarlo; en otros navegadores va a Descargas.
+
+Si hay cambios sin descargar, la app pide confirmación antes de cerrar el archivo o recargar la página.
 
 ---
 
@@ -218,6 +235,8 @@ Ambas preferencias se guardan en `localStorage` y persisten entre sesiones.
 | `/api/prep-formats` | GET | Devuelve presets de formato (número, moneda, porcentaje, fecha) |
 | `/api/prep-formats` | POST | Guarda/actualiza los presets |
 | `/api/health` | GET | Health check |
+
+El `POST` exige `Content-Type: application/json`. El servidor escucha solo en `127.0.0.1`.
 
 Cualquier ruta no reconocida sirve estáticos desde `public/` con fallback a `index.html`.
 
@@ -248,7 +267,7 @@ dbeditor-flow/
             ├── xlsx-parser.js      Parser XLSX sin dependencias (ZIP + DecompressionStream nativo)
             ├── prep.js             Transformaciones puras de columnas (split, merge, formato, etc.)
             ├── i18n.js             Diccionario ES/EN
-            └── utils.js            Helpers de DOM, toast, etc.
+            └── utils.js            Escapado HTML y avisos (toast)
 ```
 
 ---
@@ -257,7 +276,7 @@ dbeditor-flow/
 
 ### ¿Qué es?
 
-Un editor standalone de archivos CSV, TSV y XLSX. Corre localmente en el navegador (`localhost:3100`), con backend Node.js y frontend en JavaScript vanilla. Sin dependencias npm. 100% offline — el servidor solo sirve archivos estáticos y guarda presets de formato; toda la edición ocurre en el cliente.
+Un editor standalone de archivos CSV, TSV y XLSX. Corre localmente en el navegador (`localhost:3100`), con backend Node.js y frontend en JavaScript vanilla. Sin dependencias npm. Tus datos no salen de tu computadora (lo único que se pide a internet son las tipografías de Google Fonts) — el servidor solo sirve archivos estáticos y guarda presets de formato; toda la edición ocurre en el cliente.
 
 ### Tech Stack
 
@@ -266,7 +285,7 @@ Un editor standalone de archivos CSV, TSV y XLSX. Corre localmente en el navegad
 | **Backend** | Node.js puro (sin Express), CommonJS, 0 dependencias externas, 3 endpoints REST |
 | **Frontend** | JavaScript ES6 modules + Vanilla JS, CSS3 con variables para temas claro/oscuro |
 | **XLSX** | Parser ZIP + XML nativo (`DecompressionStream` + `DOMParser`) — sin librerías externas |
-| **Undo/Redo** | Historial de snapshots completos del CSV en memoria (hasta 30 pasos) |
+| **Undo/Redo** | Historial en memoria de versiones inmutables del CSV (hasta 30 pasos) |
 | **Storage** | `data/prep-formats.json` para presets, `localStorage` para preferencias de UI |
 
 ### Flujo de datos
@@ -274,7 +293,7 @@ Un editor standalone de archivos CSV, TSV y XLSX. Corre localmente en el navegad
 ```
 CSV/TSV/XLSX → Parsing client-side → Tabla paginada
     → Herramientas de edición (sidebar) → Transformaciones puras en prep.js
-    → Undo/Redo (snapshots en memoria)
+    → Undo/Redo (versiones en memoria)
     → Export CSV
 ```
 
@@ -282,8 +301,8 @@ CSV/TSV/XLSX → Parsing client-side → Tabla paginada
 
 - **Zero deps** — sin `npm install`, fácil de deployar en cualquier entorno con Node.js
 - **Todo client-side** — parsing, edición y export ocurren en el browser; el servidor solo sirve archivos estáticos y persiste presets de formato
-- **XLSX sin librerías** — el parser XLSX descomprime el `.xlsx` (que es un ZIP) usando `DecompressionStream` nativo del browser; requiere Chrome 80+, Firefox 113+ o Safari 16.4+
-- **Transformaciones puras** — cada operación es una función `(csv) => newCsv` en `prep.js`, nunca muta el estado en su lugar; facilita undo/redo por snapshots
+- **XLSX sin librerías** — el parser XLSX descomprime el `.xlsx` (que es un ZIP) usando `DecompressionStream` nativo del browser; requiere Chrome 103+, Firefox 113+ o Safari 16.4+
+- **Transformaciones puras** — cada operación es una función `(csv) => newCsv` en `prep.js`, nunca muta el estado en su lugar; facilita undo/redo guardando referencias
 - **Keys de localStorage heredadas** — `datab-lang`, `datab-theme`, `editor_*` son herencia de DataB Flow, mantenidas por compatibilidad
 
 ---

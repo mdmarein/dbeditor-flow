@@ -18,14 +18,13 @@ A standalone editor for CSV, TSV and XLSX files. No npm dependencies, no build s
 
 Load a CSV, TSV or XLSX file and edit it directly in a spreadsheet-style interface:
 
-- Edit cells directly with a double-click
-- Split columns by delimiter
-- Delete, add, reorder and rename columns
-- Format: uppercase/lowercase, trim spaces, find & replace, add text, number/currency/percent/date presets
-- Remove characters by position (start or end)
-- Merge: combine two columns into one
-- Undo / redo (up to 30 steps)
-- Export the result as CSV in one click
+- Edit cells with a double-click
+- Delete, add, reorder, rename, split and merge columns
+- Clean values: case, spaces and HTML, find & replace, add or remove text
+- Format numbers, amounts, percentages and dates, using the Argentine convention (`1.234,50`)
+- Preview before applying, and undo / redo (up to 30 steps)
+- Export to CSV or TSV; your original file is never modified
+- Warns you before losing changes you have not downloaded
 - Bilingual interface (**Spanish / English**) with **dark and light theme**
 
 ---
@@ -111,6 +110,8 @@ Open Command Prompt in the project folder and run:
 node server.js
 ```
 
+You can also use `bash start.sh` (Mac/Linux) or `start.bat` (Windows), which also check that Node.js is installed.
+
 ---
 
 ### Option 2 — Install as an app with an icon (recommended)
@@ -129,7 +130,7 @@ You can create a desktop shortcut with an icon to open DBEditor Flow with a doub
 5. **After that:** just double-click
 
 > The app starts the server automatically and opens your browser at `http://localhost:3100`.  
-> If the server is already running, it just opens the browser.
+> If the server is already running, it restarts it. If you move the project folder or update from an older version, run the script again.
 
 #### Windows — Create a shortcut
 
@@ -140,6 +141,8 @@ You can create a desktop shortcut with an icon to open DBEditor Flow with a doub
 5. Double-click the icon to start the app
 
 > If you get a permissions error, right-click → **Run as administrator**.
+
+The shortcut reuses the server if it is already running. After updating the app, end `node.exe` from Task Manager (or restart your PC). There is no Linux installer: use option 1.
 
 ---
 
@@ -153,7 +156,11 @@ http://localhost:3100
 
 If you used the installed icon, the browser opens automatically.
 
-To stop the server from the terminal: press `Ctrl + C`.
+To stop the server from the terminal: press `Ctrl + C`. If you launched it with the icon on Mac:
+
+```bash
+kill $(lsof -i :3100 -sTCP:LISTEN -t)
+```
 
 **Change port (optional):**
 ```bash
@@ -171,34 +178,44 @@ Drag your CSV, TSV or XLSX file onto the screen (or click to browse). The app au
 - The separator (comma `,`, semicolon `;` or tab `\t`) — for CSV/TSV
 - The encoding (UTF-8, UTF-16 or Windows-1252) — for CSV/TSV
 
-For **XLSX** files: only the first sheet is read. Formulas show their cached value. Date-formatted cells appear as Excel serial numbers, and the format tool does not convert them. Requires Chrome 80+, Firefox 113+ or Safari 16.4+.
+The first row with data is used as the header and empty rows are ignored. If a row has more cells than the header, columns (`Col N`) are added so no data is lost.
+
+For **XLSX** files: the first sheet of the workbook is read. Formulas show their stored value. Dates appear as Excel serial numbers, and the format tool does not convert them. Requires Chrome 103+, Firefox 113+ or Safari 16.4+.
 
 ### Edit
 
-The table is paginated. You can edit a cell with a double-click, or use the tools in the sidebar:
+The table is paginated (4, 8, 16, 32, 64 or all rows). Double-click a cell to edit it: `Enter` saves, `Esc` cancels and `Tab` moves to the next one.
 
-| Tool | What it does |
-|------|-------------|
-| **Split** | Splits a column into two by delimiter |
-| **Delete** | Removes one or more columns |
-| **Add** | Inserts an empty column |
-| **Reorder** | Changes the column order |
-| **Rename** | Changes the header name |
-| **Merge** | Combines two columns into one |
-| **Format** | Applies number, currency, percent or date presets |
-| **Case** | Converts values to uppercase or lowercase |
-| **Spaces** | Trims leading/trailing spaces or removes all spaces |
-| **Add text** | Adds a prefix or suffix to values |
-| **Find & replace** | Replaces text in the column |
-| **Remove by position** | Removes N characters from the start or end |
+For the sidebar tools, tick the column in the header and pick the tool:
+
+| Tool | Columns | What it does |
+|------|---------|--------------|
+| **Delete** | One or more | Removes them; they stay struck through in red for reference and are not exported |
+| **Add** | — | Inserts an empty column at the start |
+| **Reorder** | All | By dragging or with the arrows |
+| **Rename** | One | Changes the header |
+| **Split** | One | Splits by space, line break, comma, semicolon or a custom delimiter, into as many columns as needed |
+| **Merge** | Two or more | Joins them into a new column at the start with your separator; can skip empty cells and delete the originals |
+| **Format** | One | Number, currency, percent or date, with built-in or custom patterns |
+| **Case** | One | Seven upper/lowercase conversions |
+| **Spaces** | One | Extra or all spaces, line breaks, HTML entities and tags, delimiters and non-printing characters |
+| **Remove by position** | One | By range, first/last N characters, or before/after a text |
+| **Add text** | One | At the start, at the end or every N characters |
+| **Replace** | One | Finds an exact text (case-sensitive) and replaces it |
+
+**Format** only converts cells that are entirely a number or a valid date (`dd/mm/yyyy`, `dd/mm/yy` or `yyyy-mm-dd`); everything else is left as is. An ambiguous value such as `1.234` is read in Argentine format (one thousand two hundred and thirty-four).
+
+Added columns are highlighted in orange and manually edited cells in bold.
 
 ### Undo / redo
 
-`↩` and `↪` buttons in the header — undo up to 30 steps.
+**Undo** and **Redo** buttons above the table, up to 30 steps.
 
 ### Export
 
-**Download CSV** button — downloads the file with all changes applied.
+Download button (**Save as CSV**). It creates `name_YYYYMMDDHHMM.csv` in UTF-8 with BOM (so Excel shows accents correctly) and keeps the original separator; TSV files come out as `.tsv`. Chrome and Edge let you choose where to save it; other browsers put it in Downloads.
+
+If there are changes you have not downloaded, the app asks for confirmation before closing the file or reloading the page.
 
 ---
 
@@ -218,6 +235,8 @@ Both preferences are saved in `localStorage` and persist across sessions.
 | `/api/prep-formats` | GET | Returns format presets (number, currency, percent, date) |
 | `/api/prep-formats` | POST | Saves/updates the presets |
 | `/api/health` | GET | Health check |
+
+`POST` requires `Content-Type: application/json`. The server listens on `127.0.0.1` only.
 
 Any unrecognized route serves static files from `public/` with a fallback to `index.html`.
 
@@ -248,7 +267,7 @@ dbeditor-flow/
             ├── xlsx-parser.js      Dependency-free XLSX parser (ZIP + native DecompressionStream)
             ├── prep.js             Pure column transformations (split, merge, format, etc.)
             ├── i18n.js             ES/EN dictionary
-            └── utils.js            DOM helpers, toast, etc.
+            └── utils.js            HTML escaping and toast messages
 ```
 
 ---
@@ -257,7 +276,7 @@ dbeditor-flow/
 
 ### What is it?
 
-A standalone editor for CSV, TSV and XLSX files. Runs locally in the browser (`localhost:3100`), with a Node.js backend and a vanilla JavaScript frontend. No npm dependencies. 100% offline — the server only serves static files and saves format presets; all editing happens in the client.
+A standalone editor for CSV, TSV and XLSX files. Runs locally in the browser (`localhost:3100`), with a Node.js backend and a vanilla JavaScript frontend. No npm dependencies. Your data never leaves your computer (the only internet request is for Google Fonts) — the server only serves static files and saves format presets; all editing happens in the client.
 
 ### Tech stack
 
@@ -266,7 +285,7 @@ A standalone editor for CSV, TSV and XLSX files. Runs locally in the browser (`l
 | **Backend** | Pure Node.js (no Express), CommonJS, 0 external dependencies, 3 REST endpoints |
 | **Frontend** | JavaScript ES6 modules + Vanilla JS, CSS3 variables for dark/light themes |
 | **XLSX** | Native ZIP + XML parser (`DecompressionStream` + `DOMParser`) — no external libraries |
-| **Undo/Redo** | Full CSV snapshot history in memory (up to 30 steps) |
+| **Undo/Redo** | In-memory history of immutable CSV versions (up to 30 steps) |
 | **Storage** | `data/prep-formats.json` for presets, `localStorage` for UI preferences |
 
 ### Data flow
@@ -274,7 +293,7 @@ A standalone editor for CSV, TSV and XLSX files. Runs locally in the browser (`l
 ```
 CSV/TSV/XLSX → Client-side parsing → Paginated table
     → Editing tools (sidebar) → Pure transformations in prep.js
-    → Undo/Redo (in-memory snapshots)
+    → Undo/Redo (in-memory versions)
     → CSV export
 ```
 
@@ -282,8 +301,8 @@ CSV/TSV/XLSX → Client-side parsing → Paginated table
 
 - **Zero deps** — no `npm install`, easy to deploy on any Node.js environment
 - **Everything client-side** — parsing, editing and export happen in the browser; the server only serves static files and persists format presets
-- **XLSX without libraries** — the XLSX parser decompresses the `.xlsx` file (a ZIP) using the browser's native `DecompressionStream`; requires Chrome 80+, Firefox 113+ or Safari 16.4+
-- **Pure transformations** — each operation is a `(csv) => newCsv` function in `prep.js`, never mutating state in place; makes undo/redo by snapshots straightforward
+- **XLSX without libraries** — the XLSX parser decompresses the `.xlsx` file (a ZIP) using the browser's native `DecompressionStream`; requires Chrome 103+, Firefox 113+ or Safari 16.4+
+- **Pure transformations** — each operation is a `(csv) => newCsv` function in `prep.js`, never mutating state in place; makes undo/redo a matter of keeping references
 - **Inherited localStorage keys** — `datab-lang`, `datab-theme`, `editor_*` are inherited from DataB Flow, kept for compatibility
 
 ---

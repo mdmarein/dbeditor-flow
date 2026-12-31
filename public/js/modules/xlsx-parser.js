@@ -1,7 +1,7 @@
 /**
  * xlsx-parser.js — Parser de archivos XLSX sin dependencias externas
  * Usa DecompressionStream (API nativa del browser) para descomprimir el ZIP.
- * Requiere: Chrome 80+, Firefox 113+, Safari 16.4+
+ * Requiere: Chrome 103+, Firefox 113+, Safari 16.4+
  * DataB Flow · Cleaning | Transformation | Governance · © 2026 mdmarein · GNU AGPLv3
  */
 
@@ -179,7 +179,7 @@ async function _firstSheet(buf, entries) {
  */
 export async function parseXLSX(arrayBuffer) {
   if (!('DecompressionStream' in window)) {
-    throw new Error('Tu navegador no soporta XLSX. Usá Chrome 80+, Firefox 113+ o Safari 16.4+.');
+    throw new Error('Tu navegador no soporta XLSX. Usá Chrome 103+, Firefox 113+ o Safari 16.4+.');
   }
 
   const entries = _parseCentralDirectory(arrayBuffer);
