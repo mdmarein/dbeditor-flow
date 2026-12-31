@@ -142,7 +142,31 @@ You can create a desktop shortcut with an icon to open DBEditor Flow with a doub
 
 > If you get a permissions error, right-click → **Run as administrator**.
 
-The shortcut reuses the server if it is already running. After updating the app, end `node.exe` from Task Manager (or restart your PC). There is no Linux installer: use option 1.
+The shortcut reuses the server if it is already running. After updating the app, end `node.exe` from Task Manager (or restart your PC).
+#### Linux — Create the icon shortcut
+
+1. Open a terminal in the project folder
+2. Run (no `sudo` needed):
+   ```bash
+   bash tools/make-linux-launcher.sh
+   ```
+3. **"DBEditor Flow"** is added to your applications menu and your desktop
+4. **First time from the desktop:** if it does not open, right-click the icon → **Allow Launching** (the option name varies by desktop environment). Some GNOME versions do not show desktop icons: use the applications menu
+
+> The icon starts the server and opens the browser at `http://localhost:3100`.  
+> If the icon had already started it, it is restarted; if you started it from a terminal, that one is used. If you move the project folder or switch Node.js versions, run the script again.
+
+To stop a server started with the icon:
+
+```bash
+kill $(cat ~/.local/share/dbeditor-flow/server.pid)
+```
+
+To uninstall:
+
+```bash
+bash tools/make-linux-launcher.sh --uninstall
+```
 
 ---
 
@@ -250,6 +274,7 @@ dbeditor-flow/
 ├── start.sh / start.bat          Manual start scripts (Mac/Linux · Windows)
 ├── tools/
 │   ├── make-mac-app.sh           Creates DBEditor Flow.app on the Desktop (macOS)
+│   ├── make-linux-launcher.sh    Installs the menu and desktop shortcut (Linux)
 │   ├── make-win-shortcut.bat     Creates a Desktop shortcut (Windows)
 │   ├── launch-windows.vbs        Silent launcher (used by the Windows shortcut)
 │   └── icons/                    AppIcon.icns · dbeditor-flow.ico · dbeditor-flow_icon.png

@@ -142,7 +142,31 @@ Podés crear un acceso directo con ícono en tu escritorio para abrir DBEditor F
 
 > Si aparece un error de permisos, clic derecho → **Ejecutar como administrador**.
 
-El acceso directo reutiliza el servidor si ya está corriendo. Después de actualizar la app, cerrá `node.exe` desde el Administrador de tareas (o reiniciá la PC). En Linux no hay instalador: usá la opción 1.
+El acceso directo reutiliza el servidor si ya está corriendo. Después de actualizar la app, cerrá `node.exe` desde el Administrador de tareas (o reiniciá la PC).
+#### Linux — Crear el acceso con ícono
+
+1. Abrí una terminal en la carpeta del proyecto
+2. Ejecutá (sin `sudo`):
+   ```bash
+   bash tools/make-linux-launcher.sh
+   ```
+3. **"DBEditor Flow"** queda en el menú de aplicaciones y en tu escritorio
+4. **Primera vez desde el escritorio:** si no abre, clic derecho sobre el ícono → **Permitir ejecutar** (el nombre de la opción cambia según el escritorio). Algunas versiones de GNOME no muestran íconos en el escritorio: usá el menú de aplicaciones
+
+> El ícono inicia el servidor y abre el navegador en `http://localhost:3100`.  
+> Si ya lo había iniciado el ícono, lo reinicia; si lo abriste a mano desde la terminal, usa ese. Si movés la carpeta del proyecto o cambiás de versión de Node.js, volvé a ejecutar el script.
+
+Para cerrar el servidor iniciado con el ícono:
+
+```bash
+kill $(cat ~/.local/share/dbeditor-flow/server.pid)
+```
+
+Para desinstalar:
+
+```bash
+bash tools/make-linux-launcher.sh --uninstall
+```
 
 ---
 
@@ -250,6 +274,7 @@ dbeditor-flow/
 ├── start.sh / start.bat          Arranque manual (Mac/Linux · Windows)
 ├── tools/
 │   ├── make-mac-app.sh           Genera DBEditor Flow.app para el Desktop (macOS)
+│   ├── make-linux-launcher.sh    Instala el acceso en el menú y el escritorio (Linux)
 │   ├── make-win-shortcut.bat     Genera acceso directo para el Desktop (Windows)
 │   ├── launch-windows.vbs        Lanzador silencioso (usado por el acceso directo de Windows)
 │   └── icons/                    AppIcon.icns · dbeditor-flow.ico · dbeditor-flow_icon.png
