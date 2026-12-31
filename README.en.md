@@ -169,9 +169,9 @@ set PORT=8080 && node server.js   # Windows
 
 Drag your CSV, TSV or XLSX file onto the screen (or click to browse). The app automatically detects:
 - The separator (comma `,`, semicolon `;` or tab `\t`) — for CSV/TSV
-- The file encoding — for CSV/TSV
+- The encoding (UTF-8, UTF-16 or Windows-1252) — for CSV/TSV
 
-For **XLSX** files: only the first sheet is read. Formulas show their cached value. Date-formatted cells appear as Excel serial numbers (they can be reformatted using the built-in format tool). Requires Chrome 80+, Firefox 113+ or Safari 16.4+.
+For **XLSX** files: only the first sheet is read. Formulas show their cached value. Date-formatted cells appear as Excel serial numbers, and the format tool does not convert them. Requires Chrome 80+, Firefox 113+ or Safari 16.4+.
 
 ### Edit
 
@@ -234,8 +234,9 @@ dbeditor-flow/
 │   ├── make-win-shortcut.bat     Creates a Desktop shortcut (Windows)
 │   ├── launch-windows.vbs        Silent launcher (used by the Windows shortcut)
 │   └── icons/                    AppIcon.icns · dbeditor-flow.ico · dbeditor-flow_icon.png
+├── test/                         Parser, formatting and translation tests (npm test, Node 18+)
 ├── data/
-│   └── prep-formats.json         Number/date format presets saved by the user
+│   └── prep-formats.json         Your format presets (auto-created, not in git)
 └── public/
     ├── index.html                 Shell: import screen + editor
     ├── css/styles.css

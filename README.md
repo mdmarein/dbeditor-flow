@@ -169,9 +169,9 @@ set PORT=8080 && node server.js   # Windows
 
 Arrastrá tu archivo CSV, TSV o XLSX a la pantalla (o hacé clic para buscarlo). La app detecta automáticamente:
 - El separador (coma `,`, punto y coma `;` o tabulación `\t`) — para CSV/TSV
-- El encoding del archivo — para CSV/TSV
+- La codificación (UTF-8, UTF-16 o Windows-1252) — para CSV/TSV
 
-Para archivos **XLSX**: se lee la primera hoja. Las fórmulas muestran el valor cacheado. Los formatos de fecha aparecen como número serial de Excel (se pueden reformatear con la herramienta de formato incluida). Requiere Chrome 80+, Firefox 113+ o Safari 16.4+.
+Para archivos **XLSX**: se lee la primera hoja. Las fórmulas muestran el valor cacheado. Las fechas aparecen como número serial de Excel y la herramienta de formato no las convierte. Requiere Chrome 80+, Firefox 113+ o Safari 16.4+.
 
 ### Editar
 
@@ -234,8 +234,9 @@ dbeditor-flow/
 │   ├── make-win-shortcut.bat     Genera acceso directo para el Desktop (Windows)
 │   ├── launch-windows.vbs        Lanzador silencioso (usado por el acceso directo de Windows)
 │   └── icons/                    AppIcon.icns · dbeditor-flow.ico · dbeditor-flow_icon.png
+├── test/                         Pruebas de parser, formatos y traducciones (npm test, Node 18+)
 ├── data/
-│   └── prep-formats.json         Presets de formato número/fecha guardados por el usuario
+│   └── prep-formats.json         Tus presets de formato (se crea solo, fuera de git)
 └── public/
     ├── index.html                 Shell: pantalla de import + editor
     ├── css/styles.css

@@ -7,9 +7,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ```bash
 npm start   # node server.js — runs on http://localhost:3100 (override with PORT env var), opens browser automatically
 npm run dev # node --watch server.js — auto-restarts on file changes
+npm test    # node --test — parser and formatting tests in test/ (needs Node 18+)
 ```
 
-There is no build step, no bundler, no test suite, and no linter configured — the frontend is plain ES modules loaded directly by the browser via `<script type="module">`, and `server.js` has zero npm dependencies (only Node's `http`, `fs`, `path`, `url`). Verify frontend changes by starting the server and exercising the UI in a browser; there's no automated test to run instead.
+There is no build step, no bundler, and no linter configured — the frontend is plain ES modules loaded directly by the browser via `<script type="module">`, and `server.js` has zero npm dependencies (only Node's `http`, `fs`, `path`, `url`). Tests cover only the pure modules; verify UI changes by starting the server and exercising them in a browser.
 
 ## Architecture
 

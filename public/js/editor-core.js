@@ -38,9 +38,6 @@ let _pendingDelete  = new Set();
 let _layout         = [];
 let _savedCsv       = null;   // último csv cargado o exportado, para avisar antes de perderlo
 
-// Overlay de correcciones del wizard — no aplica en standalone, queda siempre vacío
-const _overlayData = null;
-
 // ── Herramientas ──────────────────────────────────────────────
 const TOOLS = [
   { id: 'delete',     icon: '<svg viewBox="0 0 14 14" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="2" width="12" height="10" rx="1.5"/><line x1="10.5" y1="2.5" x2="3.5" y2="11.5"/></svg>', labelKey: 'editor.tool.delete' },
@@ -103,13 +100,6 @@ document.addEventListener('DOMContentLoaded', () => {
   _wireDropZone();
   fetch('/api/prep-formats').then(r => r.json()).then(pf => { _prepFormats = pf || _prepFormats; }).catch(() => {});
 });
-
-function _setStatus(msg, state = 'neutral') {
-  const el = document.getElementById('editor-sync-status');
-  if (!el) return;
-  el.textContent = msg;
-  el.style.color = state === 'connected' ? 'var(--accent)' : state === 'error' ? 'var(--red)' : 'var(--t2)';
-}
 
 // ── Carga de archivo (drop / selección) ────────────────────────
 
@@ -184,7 +174,6 @@ function _initCsv(csv, filename) {
     fnEl.textContent = filename;
     document.title = `${filename} — DBEditor Flow`;
   }
-  _setStatus('');
   _render();
 }
 
@@ -255,19 +244,6 @@ function _render() {
 
 // ── Tabla ─────────────────────────────────────────────────────
 
-const _FLOW_COLORS = {
-  val:           'var(--fmt)',
-  dom:           'var(--accent)',
-  company:       'var(--accent)',
-  company_clear: 'var(--red)',
-  country:       'var(--accent)',
-  phone:         'var(--accent)',
-  name:          'var(--accent)',
-  homo:          'var(--accent)',
-};
-const _SUBTYPE_COLORS = { ia: 'var(--ai)', manual: 'var(--warn)', case: 'var(--t2)', var: 'var(--accent)' };
-const _SUBTYPE_TAG    = { ia: '<span class="tag-ia">IA</span>', manual: '<span class="tag-man">✎</span>', case: '<span class="tag-case">Aa</span>', var: '<span class="tag-var">{V}</span>' };
-
 function _renderTable() {
   if (!_csv) return;
   const tbl = document.getElementById('editor-tbl');
@@ -300,35 +276,20 @@ function _renderTable() {
     }
   }
   html += '</tr></thead><tbody>';
-  const ov = _overlayData || { cells: new Map(), excluded: new Map() };
   for (let ri = 0; ri < vis.length; ri++) {
     const row   = vis[ri];
     const absRi = start + ri;
-    const excl  = ov.excluded.get(absRi);
-    html += `<tr${excl ? ' class="etr-excl"' : ''}>`;
-    html += `<td class="etn">${absRi + 1}${excl ? `<span class="etc-badge etc-badge-${excl}">${excl.toUpperCase()}</span>` : ''}</td>`;
+    html += `<tr><td class="etn">${absRi + 1}</td>`;
     let _tdRealIdx = 0;
     for (const dcol of _layout) {
       if (dcol.type === 'ghost') {
         const val = dcol.values[absRi] ?? '';
         html += `<td style="color:var(--red)" title="${esc(dcol.name)}">${esc(val)}</td>`;
       } else {
-        const ci   = _tdRealIdx++;
-        const raw  = row[ci] ?? '';
-        const corr = ov.cells.get(`${absRi}:${ci}`);
-        if (corr) {
-          const isEmpty = corr.newVal === '';
-          const color   = isEmpty ? '' : (corr.subType ? (_SUBTYPE_COLORS[corr.subType] || _FLOW_COLORS[corr.type]) : _FLOW_COLORS[corr.type]) || 'var(--accent)';
-          const cls     = isEmpty ? 'etc-clear' : 'etc-flow';
-          const display = isEmpty ? '—' : corr.newVal;
-          const badge   = (!isEmpty && corr.subType) ? (_SUBTYPE_TAG[corr.subType] || '') : '';
-          const style   = color ? ` style="color:${color}"` : '';
-          html += `<td class="${cls}"${style} data-rowabs="${absRi}" data-col="${ci}" title="${esc(corr.orig)} → ${esc(isEmpty ? '(vacío)' : corr.newVal)}">${esc(display)}${badge}</td>`;
-        } else if (dcol.edited.has(absRi)) {
-          html += `<td class="etc-edited" data-rowabs="${absRi}" data-col="${ci}" title="${esc(raw)}">${esc(raw)}</td>`;
-        } else {
-          html += `<td data-rowabs="${absRi}" data-col="${ci}" title="${esc(raw)}">${esc(raw)}</td>`;
-        }
+        const ci  = _tdRealIdx++;
+        const raw = row[ci] ?? '';
+        const cls = dcol.edited.has(absRi) ? ' class="etc-edited"' : '';
+        html += `<td${cls} data-rowabs="${absRi}" data-col="${ci}" title="${esc(raw)}">${esc(raw)}</td>`;
       }
     }
     html += '</tr>';
@@ -787,16 +748,13 @@ function _startCellEdit(td) {
   const ci    = parseInt(td.dataset.col);
   if (!_csv || absRi >= _csv.rows.length) return;
 
-  const ov          = _overlayData || { cells: new Map(), excluded: new Map() };
-  const raw         = _csv.rows[absRi]?.[ci] ?? '';
-  const corr        = ov.cells.get(`${absRi}:${ci}`);
-  const effectiveVal = corr ? corr.newVal : raw;
+  const raw = _csv.rows[absRi]?.[ci] ?? '';
 
   td.innerHTML = '';
   td.style.padding = '0';
   const inp = document.createElement('input');
   inp.className = 'cell-edit-input';
-  inp.value = effectiveVal;
+  inp.value = raw;
   td.appendChild(inp);
   inp.focus();
   inp.select();
@@ -808,7 +766,7 @@ function _startCellEdit(td) {
     saved = true;
     td.style.padding = '';
     const newVal = inp.value;
-    if (newVal === effectiveVal) { _renderTable(); return; }
+    if (newVal === raw) { _renderTable(); return; }
     // Actualizar csv local (feedback inmediato)
     _pushHistory();
     _csv = { ..._csv, rows: _csv.rows.map((r, ri) =>
@@ -817,7 +775,6 @@ function _startCellEdit(td) {
     const reals = _layout.filter(c => c.type === 'real');
     reals[ci] = { ...reals[ci], edited: new Set(reals[ci].edited).add(absRi) };
     _layout = _withReals(reals);
-    // Delegar a main window: actualiza estado + invalida overlay
     _renderTable();
   };
   const _cancel = () => {

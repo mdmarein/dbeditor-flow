@@ -464,12 +464,8 @@ export function replaceValue(val, pairs) {
   return v;
 }
 
-// ── Aplicar lista de operaciones a una columna ───────────────
+// ── Agregar y unir columnas ──────────────────────────────────
 
-/**
- * Aplica una lista de operaciones acumuladas a una columna.
- * Cada op: { type, ...options }
- */
 export function addColumn(csv, name) {
   return {
     headers: [name, ...csv.headers],
@@ -502,19 +498,4 @@ export function mergeColumns(csv, idxs, sep, skipEmpty, deleteSources = false, c
     finalRows = rows.map(r => r.filter((_, i) => !toRemove.has(i)));
   }
   return { headers, rows: finalRows, sep: csv.sep };
-}
-
-export function applyCellOps(csv, colIdx, ops) {
-  let result = csv;
-  for (const op of ops) {
-    switch (op.type) {
-      case 'spaces':     result = applySpaces(result, colIdx, op.modes);   break;
-      case 'remove_pos': result = applyRemoveByPos(result, colIdx, op.mode, op.opts); break;
-      case 'case':       result = applyCase(result, colIdx, op.mode);       break;
-      case 'add_text':   result = applyAddText(result, colIdx, op.text, op.position, op.skipEmpty); break;
-      case 'replace':    result = applyReplace(result, colIdx, op.pairs);   break;
-      case 'format':     result = formatColumn(result, colIdx, op.ftype, op.pattern); break;
-    }
-  }
-  return result;
 }
